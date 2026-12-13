@@ -1,0 +1,23 @@
+[package]
+name = "@deckyard/cloudstorage"
+version = "0.1.0"
+description = "One file API over Koofr, Seafile, OneDrive, WebDAV and S3: put, get, listDir, stat, exists, mkdirAll, remove, move and copy"
+license = "LGPL-3.0-only"
+authors = ["mplx <mplx@jennifer-lang.dev>"]
+# It talks to the storage services through the koofr, seafile and onedrive
+# decks and the bundled webdav and s3 modules, so it opens sockets.
+capabilities = ["net"]
+keywords = ["storage", "cloud", "files", "koofr", "seafile", "onedrive", "webdav", "s3"]
+
+[package.urls]
+deck = "https://raw.githubusercontent.com/deckyard/deck-cloudstorage/main/deck.toml"
+homepage = "https://github.com/deckyard/deck-cloudstorage"
+manual = "https://deckyard.github.io/deck-cloudstorage/"
+
+[engines]
+jennifer = ">=0.29.0"
+
+[decks]
+"@deckyard/koofr" = ">=0.6.0"
+"@deckyard/seafile" = ">=0.4.0"
+"@deckyard/onedrive" = ">=0.2.0"
