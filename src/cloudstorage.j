@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <mplx@jennifer-lang.dev>
-# pragma-jennifer-version: >=0.29.0
+# pragma-jennifer-version: >=0.30.0
 # pragma-jennifer-capability: net
 
 /**
@@ -58,7 +58,7 @@ export def const BACKENDS as list of string init ["koofr", "seafile", "onedrive"
 /** The largest file `get` accepts with `maxBytes` 0 (64 MiB). */
 export def const DOWNLOAD_LIMIT as int init 67108864;
 
-/** The most bucket listing pages (1000 keys each) one S3 verb reads before it refuses. */
+/** The most listing pages (1000 keys each) one S3 folder listing reads before it refuses. */
 export def const S3_MAX_PAGES as int init 1000;
 
 # The kinds that pass through every verb as they are.
@@ -790,12 +790,14 @@ func s3Page(s as Store, body as string, prefix as string) {
     return $out;
 }
 
-# s3Objects lists every object whose key starts with `prefix`. The s3
-# module takes no prefix, so this reads every page of the bucket and keeps
-# the matching keys, at most S3_MAX_PAGES pages.
+# s3Objects lists every object whose key starts with `prefix`: the server
+# lists only those (`ListOptions.prefix`), at most S3_MAX_PAGES pages, and
+# each page is filtered again in case a server ignores the prefix.
 func s3Objects(s as Store, prefix as string) {
     def out as list of S3Object init [];
-    def r as http.Response init s3Ok(s3.listObjects($s.s3, $s.bucket));
+    def o as s3.ListOptions;
+    $o.prefix = $prefix;
+    def r as http.Response init s3Ok(s3.listObjectsWith($s.s3, $s.bucket, $o));
     def pages as int init 1;
     while (true) {
         $out = lists.concat($out, s3Page($s, $r.body, $prefix));
@@ -809,11 +811,12 @@ func s3Objects(s as Store, prefix as string) {
         if ($pages >= S3_MAX_PAGES) {
             throw Error{
                 kind: "limit",
-                message: "cloudstorage: s3: the bucket listing has more than " +
-                    convert.toString(S3_MAX_PAGES) + " pages"
+                message: "cloudstorage: s3: the listing of " + shown($prefix) +
+                    " has more than " + convert.toString(S3_MAX_PAGES) + " pages"
             };
         }
-        $r = s3Ok(s3.listObjectsFrom($s.s3, $s.bucket, $token));
+        $o.continuationToken = $token;
+        $r = s3Ok(s3.listObjectsWith($s.s3, $s.bucket, $o));
         $pages = $pages + 1;
     }
     return $out;
@@ -900,7 +903,7 @@ func overCap(at as string, size as int, cap as int) {
 }
 
 # s3Get downloads an object, its size checked against the cap before the
-# download (HEAD) and after it.
+# download (HEAD) and by the download itself, which stops at the cap.
 func s3Get(s as Store, p as string, at as string, cap as int) {
     def head as http.Response init s3Head($s, $p);
     if ($head.status == 404) {
@@ -911,7 +914,12 @@ func s3Get(s as Store, p as string, at as string, cap as int) {
     if ($size > $cap) {
         overCap($at, $size, $cap);
     }
-    def r as http.BytesResponse init s3.getBytes($s.s3, $s.bucket, s3Key($p));
+    # the caller's cap, not the s3 module's 64 MiB default
+    def r as http.BytesResponse init s3.getBytesWith(
+        $s.s3,
+        $s.bucket,
+        s3Key($p),
+        s3.GetOptions{maxBytes: $cap});
     if ($r.status != 200) {
         def text as string init "";
         try {
@@ -926,9 +934,6 @@ func s3Get(s as Store, p as string, at as string, cap as int) {
             body: $text
         });
         throw $failed;
-    }
-    if (len($r.body) > $cap) {
-        overCap($at, len($r.body), $cap);
     }
     return $r.body;
 }

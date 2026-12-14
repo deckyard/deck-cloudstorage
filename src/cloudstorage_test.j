@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <mplx@jennifer-lang.dev>
-# pragma-jennifer-version: >=0.29.0
+# pragma-jennifer-version: >=0.30.0
 
 /**
  * The conformance suite: jennifer test src/cloudstorage_test.j
@@ -674,7 +674,7 @@ func statDir(b as string) {
     }
     return scene(
         [answer(S3_MISSING, ""), listing(["docs/a.txt", "docs/sub/b.txt"])],
-        ["HEAD /bkt/docs/sub", "GET /bkt?list-type=2"]);
+        ["HEAD /bkt/docs/sub", "GET /bkt?list-type=2&prefix=docs%2Fsub%2F"]);
 }
 
 func testStatFolder() {
@@ -705,7 +705,7 @@ func statMissing(b as string) {
     }
     return scene(
         [answer(S3_MISSING, ""), listing(["docs/a.txt", "docs/nonesuch"])],
-        ["HEAD /bkt/docs/none", "GET /bkt?list-type=2"]);
+        ["HEAD /bkt/docs/none", "GET /bkt?list-type=2&prefix=docs%2Fnone%2F"]);
 }
 
 func testStatMissingIs404() {
@@ -809,7 +809,7 @@ func listDocs(b as string) {
         [
             listing(["docs/", "docs/a.txt", "docs/sub/", "docs/sub/b.txt", "docsx/c.txt", "z.txt"])
         ],
-        ["GET /bkt?list-type=2"]);
+        ["GET /bkt?list-type=2&prefix=docs%2F"]);
 }
 
 func testListDir() {
@@ -840,7 +840,7 @@ func listMissing(b as string) {
         }
         when "webdav" { return scene([answer(404, "")], ["PROPFIND /dav/docs/none/"]); }
     }
-    return scene([listing(["docs/a.txt"])], ["GET /bkt?list-type=2"]);
+    return scene([listing(["docs/a.txt"])], ["GET /bkt?list-type=2&prefix=docs%2Fnone%2F"]);
 }
 
 func testListMissingIs404() {
@@ -867,14 +867,18 @@ func testS3ListRootAndPages() {
 }
 
 func testS3ListRefusesAKeyItCannotName() {
-    def sc as Scenario init scene([listing(["docs//b.txt"])], ["GET /bkt?list-type=2"]);
+    def sc as Scenario init scene(
+        [listing(["docs//b.txt"])],
+        ["GET /bkt?list-type=2&prefix=docs%2F"]);
     def r as Run init runOn("s3", $sc, "list", "/docs", "");
     failedWith("s3", $sc, $r, 0);
     testing.assertTrue(strings.contains($r.out.message, "not a path"));
 }
 
 func testS3ListRefusesAnObjectThatIsAlsoAFolder() {
-    def sc as Scenario init scene([listing(["docs/a", "docs/a/b.txt"])], ["GET /bkt?list-type=2"]);
+    def sc as Scenario init scene(
+        [listing(["docs/a", "docs/a/b.txt"])],
+        ["GET /bkt?list-type=2&prefix=docs%2F"]);
     def r as Run init runOn("s3", $sc, "list", "/docs", "");
     failedWith("s3", $sc, $r, 0);
     testing.assertTrue(strings.contains($r.out.message, "both an object and a folder"));
@@ -1164,7 +1168,7 @@ func removeMissing(b as string) {
     }
     return scene(
         [answer(S3_MISSING, ""), listing(["docs/a.txt"])],
-        ["HEAD /bkt/docs/none", "GET /bkt?list-type=2"]);
+        ["HEAD /bkt/docs/none", "GET /bkt?list-type=2&prefix=docs%2Fnone%2F"]);
 }
 
 func testRemoveMissingIs404() {
@@ -1185,7 +1189,7 @@ func testS3RemoveFolderDeletesEveryObjectInIt() {
         ],
         [
             "HEAD /bkt/docs",
-            "GET /bkt?list-type=2",
+            "GET /bkt?list-type=2&prefix=docs%2F",
             "DELETE /bkt/docs/",
             "DELETE /bkt/docs/a.txt",
             "DELETE /bkt/docs/sub/b.txt"
@@ -1289,7 +1293,7 @@ func moveFile(b as string) {
         [
             "HEAD /bkt/docs/a.txt",
             "HEAD /bkt/arch/b.txt",
-            "GET /bkt?list-type=2",
+            "GET /bkt?list-type=2&prefix=arch%2Fb.txt%2F",
             "HEAD /bkt/docs/a.txt",
             "PUT /bkt/arch/b.txt <- /bkt/docs/a.txt",
             "DELETE /bkt/docs/a.txt"
@@ -1399,7 +1403,7 @@ func copyFile(b as string) {
         [
             "HEAD /bkt/docs/a.txt",
             "HEAD /bkt/docs/b.txt",
-            "GET /bkt?list-type=2",
+            "GET /bkt?list-type=2&prefix=docs%2Fb.txt%2F",
             "HEAD /bkt/docs/a.txt",
             "PUT /bkt/docs/b.txt <- /bkt/docs/a.txt"
         ]);
@@ -1574,11 +1578,11 @@ func testS3MoveFolderCopiesThenDeletesEveryObject() {
         ],
         [
             "HEAD /bkt/docs",
-            "GET /bkt?list-type=2",
+            "GET /bkt?list-type=2&prefix=docs%2F",
             "HEAD /bkt/arch",
-            "GET /bkt?list-type=2",
+            "GET /bkt?list-type=2&prefix=arch%2F",
             "HEAD /bkt/docs",
-            "GET /bkt?list-type=2",
+            "GET /bkt?list-type=2&prefix=docs%2F",
             "PUT /bkt/arch/ <- /bkt/docs/",
             "PUT /bkt/arch/a.txt <- /bkt/docs/a.txt",
             "PUT /bkt/arch/sub/b.txt <- /bkt/docs/sub/b.txt",
@@ -1601,7 +1605,7 @@ func testS3ACopyFailureStopsBeforeAnyDelete() {
         [
             "HEAD /bkt/docs/a.txt",
             "HEAD /bkt/arch/b.txt",
-            "GET /bkt?list-type=2",
+            "GET /bkt?list-type=2&prefix=arch%2Fb.txt%2F",
             "HEAD /bkt/docs/a.txt",
             "PUT /bkt/arch/b.txt <- /bkt/docs/a.txt"
         ]);
@@ -1633,7 +1637,7 @@ func testWithRootPrefixesPathsAndKeepsEntriesRelative() {
             else {
                 $sc = scene(
                     [listing(["base/docs/a.txt", "base/docs/sub/b.txt", "docs/x.txt"])],
-                    $sc.lines);
+                    ["GET /bkt?list-type=2&prefix=base%2Fdocs%2F"]);
             }
         }
         def fk as Fake init fake($sc.replies);
@@ -1942,4 +1946,39 @@ func testOtherKindsAreWrappedWithTheBackend() {
     finish($fk);
     testing.assertEqual([$out.kind, $out.backend], [ERROR_KIND, "onedrive"]);
     testing.assertTrue(strings.startsWith($out.message, "onedrive: oauth: "));
+}
+
+# An S3 object past the s3 module's own 64 MiB default: with maxBytes
+# math.MAX_INT the deck passes that cap on, so the whole object comes back
+# rather than a "limit" from the module.
+func testS3GetPastSixtyFourMiB() {
+    def big as string init strings.replicate("x", 64 * 1024 * 1024 + 1);
+    def sc as Scenario init scene(
+        [
+            headed(200, {"ETag": "e1", "Content-Length": convert.toString(len($big))}, ""),
+            ok($big)
+        ],
+        ["HEAD /bkt/docs/a.txt", "GET /bkt/docs/a.txt"]);
+    def r as Run init runOn("s3", $sc, "get", "/docs/a.txt", convert.toString(math.MAX_INT));
+    testing.assertEqual([$r.out.kind, $r.out.message], ["", ""]);
+    testing.assertEqual(len($r.out.data), 64 * 1024 * 1024 + 1);
+}
+
+# A folder listing asks the server for that folder's keys only, and every
+# further page asks again with the same prefix and the continuation token.
+func testS3ListAsksForTheFolderOnEveryPage() {
+    def page1 as Reply init listing(["docs/a.txt"]);
+    $page1.body = strings.replace(
+        $page1.body,
+        "<IsTruncated>false</IsTruncated>",
+        "<IsTruncated>true</IsTruncated><NextContinuationToken>t2</NextContinuationToken>");
+    def sc as Scenario init scene(
+        [$page1, listing(["docs/b.txt"])],
+        [
+            "GET /bkt?list-type=2&prefix=docs%2F",
+            "GET /bkt?continuation-token=t2&list-type=2&prefix=docs%2F"
+        ]);
+    def r as Run init runOn("s3", $sc, "list", "/docs", "");
+    succeeded("s3", $sc, $r);
+    testing.assertEqual($r.out.entries, [fileEntry("/docs/a.txt"), fileEntry("/docs/b.txt")]);
 }

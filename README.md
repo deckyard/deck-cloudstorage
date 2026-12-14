@@ -48,7 +48,7 @@ for (def e in cloudstorage.listDir($s, "/notes")) {
 
 ## Requirements
 
-Jennifer 0.29.0 or newer, the default `jennifer` binary (not
+Jennifer 0.30.0 or newer, the default `jennifer` binary (not
 `jennifer-tiny`), and the network (`net`). OneDrive needs a token file from
 the onedrive deck's sign-in.
 

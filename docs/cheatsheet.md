@@ -25,7 +25,7 @@ is status 404 on every backend, an existing target of `move` or `copy` 409.
 | `ERROR_KIND` | `"cloudstorage"` | the `kind` of every error of the deck's own |
 | `BACKENDS` | `["koofr", "seafile", "onedrive", "webdav", "s3"]` | the backends a `Store` can hold |
 | `DOWNLOAD_LIMIT` | `67108864` | the largest file `get` accepts with `maxBytes` 0 (64 MiB) |
-| `S3_MAX_PAGES` | `1000` | the most bucket listing pages (1000 keys each) one S3 verb reads |
+| `S3_MAX_PAGES` | `1000` | the most listing pages (1000 keys each) one S3 folder listing reads |
 
 ## Types
 

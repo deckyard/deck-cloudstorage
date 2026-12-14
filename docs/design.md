@@ -69,9 +69,10 @@ and `@deckyard/onedrive` and the bundled `webdav` and `s3` modules, as
   folder, rather than hide either. A folder `move` or `copy` copies every
   object (server side) and a move deletes the sources only after the last
   copy.
-- **S3 `get` checks the size first.** The module's `getBytes` has no cap, so
-  a HEAD compares `Content-Length` with `maxBytes` before the download, and
-  the body is checked again after it.
+- **S3 `get` checks the size first.** A HEAD compares `Content-Length` with
+  `maxBytes` before the download, so an object over the cap is refused
+  without reading it; the download itself (`s3.getBytesWith`) stops at the
+  same cap, since an object can grow in between.
 - **Seafile renames around its moves.** Seafile moves and copies into a
   folder and keeps the name, picking a free one when it is taken. A move
   to another name is a rename in place; across folders, a rename before
@@ -141,10 +142,9 @@ and stays inline: a caught struct cannot be handed to a helper typed
 
 ## Known limitations and open questions
 
-- S3 folder operations read the whole bucket (the `s3` module's
-  `listObjects` takes no `prefix` or `delimiter`), and `get` costs a HEAD
-  more (`getBytes` takes no cap). Both go away with those parameters in the
-  module.
+- An S3 folder operation reads every key under the folder, the whole
+  subtree: `listDir` does not pass a `delimiter`, and a folder's `stat`
+  or `exists` lists the folder rather than asking for one key.
 - Moves and copies are not atomic on S3 or across Seafile's rename steps:
   a failure part way leaves copies, or a renamed source.
 - The existence checks before `move`, `copy` and `remove` race with other
@@ -154,7 +154,8 @@ and stays inline: a caught struct cannot be handed to a helper typed
 
 ## Dependencies on the interpreter
 
-Floor `>=0.29.0`, capability `net`. `[decks]`: `@deckyard/koofr` `>=0.6.0`,
+Floor `>=0.30.0`, capability `net`, for `s3.getBytesWith`: from 0.30.0
+`s3.getBytes` stops at 64 MiB, and `getBytesWith` takes the caller's cap. `[decks]`: `@deckyard/koofr` `>=0.6.0`,
 `@deckyard/seafile` `>=0.4.0`, `@deckyard/onedrive` `>=0.2.0` (the first with
 `downloadBytes`; it needs 0.29.0: `http.openStream`, `http.sendFile`,
 `net.TLSOptions`). The backends
