@@ -1,6 +1,6 @@
 [package]
 name = "@deckyard/cloudstorage"
-version = "0.1.0"
+version = "0.2.0"
 description = "One file API over Koofr, Seafile, OneDrive, WebDAV and S3: put, get, listDir, stat, exists, mkdirAll, remove, move and copy"
 license = "LGPL-3.0-only"
 authors = ["mplx <mplx@jennifer-lang.dev>"]
@@ -15,7 +15,7 @@ homepage = "https://github.com/deckyard/deck-cloudstorage"
 manual = "https://deckyard.github.io/deck-cloudstorage/"
 
 [engines]
-jennifer = ">=0.29.0"
+jennifer = ">=0.30.0"
 
 [decks]
 "@deckyard/koofr" = ">=0.6.0"
