@@ -1,6 +1,3 @@
-<!-- SPDX-License-Identifier: LGPL-3.0-only -->
-<!-- SPDX-FileCopyrightText: Copyright (C) 2026 mplx <mplx@jennifer-lang.dev> -->
-
 # Design
 
 ## Scope
@@ -37,7 +34,8 @@ and `@deckyard/onedrive` and the bundled `webdav` and `s3` modules, as
   trailing `/` and no control character, checked before any request.
   `withRoot` puts a folder of the backend in front of every path, and entry
   paths stay relative to it. `listDir` builds each entry's path from the
-  folder asked for, not from what the service reports.
+  folder asked for, not from the path the service reports, and refuses a name
+  that is no single path segment.
 - **One behaviour per verb**, whatever the backend does natively:
   - `put` replaces (Koofr `overwrite`, Seafile `replace`, Graph
     `conflictBehavior=replace`; WebDAV and S3 replace anyway) and makes
@@ -71,7 +69,7 @@ and `@deckyard/onedrive` and the bundled `webdav` and `s3` modules, as
   copy.
 - **S3 `get` checks the size first.** A HEAD compares `Content-Length` with
   `maxBytes` before the download, so an object over the cap is refused
-  without reading it; the download itself (`s3.getBytesWith`) stops at the
+  without reading it; the download itself (`s3.getBytes`) stops at the
   same cap, since an object can grow in between.
 - **Seafile renames around its moves.** Seafile moves and copies into a
   folder and keeps the name, picking a free one when it is taken. A move
@@ -154,11 +152,10 @@ and stays inline: a caught struct cannot be handed to a helper typed
 
 ## Dependencies on the interpreter
 
-Floor `>=0.30.0`, capability `net`, for `s3.getBytesWith`: from 0.30.0
-`s3.getBytes` stops at 64 MiB, and `getBytesWith` takes the caller's cap. `[decks]`: `@deckyard/koofr` `>=0.6.0`,
-`@deckyard/seafile` `>=0.4.0`, `@deckyard/onedrive` `>=0.2.0` (the first with
-`downloadBytes`; it needs 0.29.0: `http.openStream`, `http.sendFile`,
-`net.TLSOptions`). The backends
+Floor `>=0.31.0`, capability `net`, for the options argument of `s3.getBytes`,
+`s3.listObjects` and `webdav.get`. `[decks]`: `@deckyard/koofr` `>=0.7.0`,
+`@deckyard/seafile` `>=0.5.0`, `@deckyard/onedrive` `>=0.2.1`, the
+releases this version is tested against. The backends
 are vendored from their released tags. From the interpreter: the bundled
 `webdav` and `s3` modules, `fs.makeTempDir`, `uuid.v4`, declared return
 types.

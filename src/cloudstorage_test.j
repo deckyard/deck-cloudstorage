@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <mplx@jennifer-lang.dev>
-# pragma-jennifer-version: >=0.30.0
+# pragma-jennifer-version: >=0.31.0
 
 /**
  * The conformance suite: jennifer test src/cloudstorage_test.j
@@ -1981,4 +1981,56 @@ func testS3ListAsksForTheFolderOnEveryPage() {
     def r as Run init runOn("s3", $sc, "list", "/docs", "");
     succeeded("s3", $sc, $r);
     testing.assertEqual($r.out.entries, [fileEntry("/docs/a.txt"), fileEntry("/docs/b.txt")]);
+}
+
+# A name the server lists is one path segment, or it would lead elsewhere.
+func testListRefusesANameThatIsNoSegment() {
+    for (def name in ["..", "a/b"]) {
+        def sc as Scenario init scene(
+            [
+                ok('{"dirent_list":[' + seafileItem("/docs", $name, false) + ']}')
+            ],
+            ["GET " + SF + "/dir/?p=%2Fdocs"]);
+        def r as Run init runOn("seafile", $sc, "list", "/docs", "");
+        failedWith("seafile", $sc, $r, 0);
+        testing.assertContains($r.out.message, "not a file name");
+        if ($name != "..") {
+            # the onedrive deck itself refuses the item
+            continue;
+        }
+        def g as Scenario init scene(
+            [ok('{"value":[' + graphItem("/docs", $name, false) + ']}')],
+            ["GET " + GR + "/docs:/children"]);
+        $r = runOn("onedrive", $g, "list", "/docs", "");
+        failedWith("onedrive", $g, $r, 0);
+        testing.assertContains($r.out.message, "not a file name");
+    }
+}
+
+# The objects of many pages cost one copy each, not one per page.
+func testS3ListingOfManyPagesIsLinear() {
+    def keys as list of string init [];
+    for (def i in 0..100) {
+        $keys[] = "docs/" + convert.toString($i);
+    }
+    def last as Reply init listing($keys);
+    def more as Reply init $last;
+    $more.body = strings.replace(
+        $more.body,
+        "<IsTruncated>false</IsTruncated>",
+        "<IsTruncated>true</IsTruncated><NextContinuationToken>t</NextContinuationToken>");
+    def replies as list of Reply init [];
+    for (def i in 0..199) {
+        $replies[] = $more;
+    }
+    $replies[] = $last;
+    def fk as Fake init fake($replies);
+    def s as Store init storeAt("s3", $fk.url);
+    # in a task, so the budget does not reach the other tests
+    def run as task of int init spawn {
+        task.setAllocBudget(200000000);
+        return len(s3Objects($s, "docs/"));
+    };
+    testing.assertEqual(task.wait($run), 20000);
+    finish($fk);
 }

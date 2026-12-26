@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <mplx@jennifer-lang.dev>
-# pragma-jennifer-version: >=0.30.0
+# pragma-jennifer-version: >=0.31.0
 # pragma-jennifer-capability: net
 
 /**
@@ -287,6 +287,18 @@ func joinPath(dir as string, name as string) {
         return "/" + $name;
     }
     return $dir + "/" + $name;
+}
+
+# childPath is a listed name below a folder. A name that is no path segment
+# (empty, `.`, `..`, with a `/`) would lead out of the folder.
+func childPath(s as Store, dir as string, name as string) {
+    if ($name == "" or strings.contains($name, "/") or not goodPath("/" + $name)) {
+        fail(
+            $s,
+            0,
+            $s.backend + ": the listing has the name " + shown($name) + ", not a file name");
+    }
+    return joinPath($dir, $name);
 }
 
 # isBelow says whether `path` lies inside the folder `dir`.
@@ -797,10 +809,12 @@ func s3Objects(s as Store, prefix as string) {
     def out as list of S3Object init [];
     def o as s3.ListOptions;
     $o.prefix = $prefix;
-    def r as http.Response init s3Ok(s3.listObjectsWith($s.s3, $s.bucket, $o));
+    def r as http.Response init s3Ok(s3.listObjects($s.s3, $s.bucket, $o));
     def pages as int init 1;
     while (true) {
-        $out = lists.concat($out, s3Page($s, $r.body, $prefix));
+        for (def object in s3Page($s, $r.body, $prefix)) {
+            $out[] = $object;
+        }
         if (not s3.isTruncated($r.body)) {
             break;
         }
@@ -816,7 +830,7 @@ func s3Objects(s as Store, prefix as string) {
             };
         }
         $o.continuationToken = $token;
-        $r = s3Ok(s3.listObjectsWith($s.s3, $s.bucket, $o));
+        $r = s3Ok(s3.listObjects($s.s3, $s.bucket, $o));
         $pages = $pages + 1;
     }
     return $out;
@@ -915,7 +929,7 @@ func s3Get(s as Store, p as string, at as string, cap as int) {
         overCap($at, $size, $cap);
     }
     # the caller's cap, not the s3 module's 64 MiB default
-    def r as http.BytesResponse init s3.getBytesWith(
+    def r as http.BytesResponse init s3.getBytes(
         $s.s3,
         $s.bucket,
         s3Key($p),
@@ -1177,7 +1191,7 @@ func listAt(s as Store, p as string, at as string) {
         when "koofr" {
             for (def f in koofr.listFolder($s.koofr, $s.mount, $p)) {
                 $byName[$f.name] = entryOf(
-                    joinPath($at, $f.name),
+                    childPath($s, $at, $f.name),
                     $f.type == "dir",
                     $f.size,
                     $f.modified // 1000,
@@ -1187,7 +1201,7 @@ func listAt(s as Store, p as string, at as string) {
         when "seafile" {
             for (def e in seafile.listDir($s.seafile, $s.library, $p, "", false)) {
                 $byName[$e.name] = entryOf(
-                    joinPath($at, $e.name),
+                    childPath($s, $at, $e.name),
                     $e.type == "dir",
                     $e.size,
                     $e.mtime,
@@ -1197,7 +1211,7 @@ func listAt(s as Store, p as string, at as string) {
         when "onedrive" {
             for (def i in onedrive.children($s.onedrive, $p)) {
                 $byName[$i.name] = entryOf(
-                    joinPath($at, $i.name),
+                    childPath($s, $at, $i.name),
                     $i.isFolder,
                     $i.size,
                     isoSeconds($s, $i.modified),
@@ -1207,7 +1221,7 @@ func listAt(s as Store, p as string, at as string) {
         when "webdav" {
             for (def r in webdav.readDir($s.webdav, $p)) {
                 $byName[$r.name] = entryOf(
-                    joinPath($at, $r.name),
+                    childPath($s, $at, $r.name),
                     $r.isDir,
                     $r.size,
                     $r.modified,
@@ -1229,7 +1243,7 @@ func getAt(s as Store, p as string, at as string, cap as int) {
         when "koofr" { return koofr.get($s.koofr, $s.mount, $p, $unbounded); }
         when "seafile" { return seafile.get($s.seafile, $s.library, $p, $unbounded); }
         when "onedrive" { return onedriveGet($s, $p, $cap); }
-        when "webdav" { return webdav.getWith($s.webdav, $p, webdav.GetOptions{maxBytes: $cap}); }
+        when "webdav" { return webdav.get($s.webdav, $p, webdav.GetOptions{maxBytes: $cap}); }
     }
     return s3Get($s, $p, $at, $cap);
 }
