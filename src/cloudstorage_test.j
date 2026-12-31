@@ -1714,7 +1714,14 @@ func testWithRootPrefixesPathsAndKeepsEntriesRelative() {
         def sc as Scenario init listDocs($b);
         match ($b) {
             when "koofr" { $sc.lines = ["GET " + KF + "list?path=%2Fbase%2Fdocs"]; }
-            when "seafile" { $sc.lines = ["GET " + SF + "/dir/?p=%2Fbase%2Fdocs"]; }
+            when "seafile" {
+                $sc = scene(
+                    [
+                        ok('{"dirent_list":[' + seafileItem("/base/docs", "sub", true) + "," +
+                            seafileItem("/base/docs", "a.txt", false) + ']}')
+                    ],
+                    ["GET " + SF + "/dir/?p=%2Fbase%2Fdocs"]);
+            }
             when "onedrive" { $sc.lines = ["GET " + GR + "/base/docs:/children"]; }
             when "webdav" {
                 $sc = scene(
