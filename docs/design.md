@@ -43,7 +43,8 @@ and `@deckyard/onedrive` and the bundled `webdav` and `s3` modules, as
     Seafile (one request when it exists); on WebDAV only after a 409 (RFC
     4918's answer for a missing parent), since its `mkdirAll` costs a
     request per level; OneDrive and S3 need none. A backend that stored the
-    file under another name is a 409.
+    file under another name is a 409, except in another case on OneDrive,
+    which ignores case and keeps the name of the file it replaces.
   - `move` and `copy` take the full target path. The source must exist
     (404) and the target must not (409): checked first on every backend,
     because Seafile picks a free name instead of refusing and S3 overwrites
@@ -67,6 +68,15 @@ and `@deckyard/onedrive` and the bundled `webdav` and `s3` modules, as
   folder, rather than hide either. A folder `move` or `copy` copies every
   object (server side) and a move deletes the sources only after the last
   copy.
+- **S3 writes keep a name a file or a folder.** S3 stores `docs` next to
+  `docs/a.txt`, and `listDir` then refuses the parent for good. So `put`,
+  `mkdirAll`, `move` and `copy` send a HEAD for each folder above the target
+  (409 when one is an object), and `put` reads one page of the keys under the
+  target (409 when there is one): 1 + depth requests more per `put`.
+  Checking only the direct parent would be cheaper and leave the state
+  possible. Two clients writing at once can still make it. The check is on
+  unless `skipS3NameCheck` is set: a write-only key (backup uploads) gets 403
+  on the HEAD and the listing.
 - **S3 `get` checks the size first.** A HEAD compares `Content-Length` with
   `maxBytes` before the download, so an object over the cap is refused
   without reading it; the download itself (`s3.getBytes`) stops at the
@@ -127,7 +137,8 @@ and stays inline: a caught struct cannot be handed to a helper typed
   from all five. A verb runs through a dispatcher that catches its failure,
   and the fake records requests on a channel, so a wrong request count
   fails a test instead of hanging it.
-- Covered as well: 404 and 409 on every backend, the cap (`"limit"`) on
+- Covered as well: 404 and 409 on every backend, a file or folder in the way
+  of an S3 write, the cap (`"limit"`) on
   every backend, `"net"` from a closed port on every backend, OneDrive's
   refused token refresh, roots, `connect` for every backend (Koofr's
   primary mount, Seafile's login, OneDrive's token file), the Seafile move

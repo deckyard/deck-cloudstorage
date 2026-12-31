@@ -93,6 +93,8 @@ def const HTTP_DATE as string init "%a, %d %b %Y %H:%M:%S GMT";
  * @field webdav {webdav.Client} the WebDAV client
  * @field s3 {s3.Client} the S3 client
  * @field bucket {string} the S3 bucket
+ * @field skipS3NameCheck {bool} whether S3 writes skip the check that a name
+ *   is not both a file and a folder, for a key pair that may only write
  */
 export def struct Store {
     backend as string,
@@ -104,7 +106,8 @@ export def struct Store {
     onedrive as onedrive.Client,
     webdav as webdav.Client,
     s3 as s3.Client,
-    bucket as string
+    bucket as string,
+    skipS3NameCheck as bool init false
 };
 
 /**
@@ -130,6 +133,8 @@ export def struct Store {
  *   from the onedrive deck's sign-in); refreshed tokens are saved back
  * @field root {string} the folder the store is rooted at; "" or `/` for the
  *   backend's root
+ * @field skipS3NameCheck {bool} whether S3 writes skip the check that a name
+ *   is not both a file and a folder, for a key pair that may only write
  */
 export def struct Config {
     backend as string,
@@ -141,7 +146,8 @@ export def struct Config {
     tenant as string,
     clientId as string,
     tokenFile as string,
-    root as string
+    root as string,
+    skipS3NameCheck as bool init false
 };
 
 /**
@@ -478,6 +484,9 @@ func connectCheck(s as Store, cfg as Config, unused as list of string) {
         "clientId": $cfg.clientId,
         "tokenFile": $cfg.tokenFile
     };
+    if ($cfg.skipS3NameCheck and $s.backend != "s3") {
+        fail($s, 0, "Config.skipS3NameCheck is not used by " + $s.backend + "; leave it false");
+    }
     for (def name in $unused) {
         if ($values[$name] != "") {
             fail($s, 0, "Config." + $name + " is not used by " + $s.backend + "; leave it \"\"");
@@ -557,7 +566,11 @@ func connectOn(s as Store, cfg as Config) {
     connectRequire($s, "url", $cfg.url);
     connectRequire($s, "region", $cfg.region);
     connectRequire($s, "space", $cfg.space);
-    return fromS3(s3.connect($cfg.url, $cfg.region, $cfg.user, $cfg.secret), $cfg.space);
+    def out as Store init fromS3(
+        s3.connect($cfg.url, $cfg.region, $cfg.user, $cfg.secret),
+        $cfg.space);
+    $out.skipS3NameCheck = $cfg.skipS3NameCheck;
+    return $out;
 }
 
 /**
@@ -839,6 +852,42 @@ func s3Objects(s as Store, prefix as string) {
 # s3IsDir says whether any object lies inside a backend folder.
 func s3IsDir(s as Store, p as string) {
     return $p == "/" or len(s3Objects($s, s3Prefix($p))) > 0;
+}
+
+# s3Taken throws the 409 of a write that would leave a name both a file and
+# a folder, which no listing of its parent could show.
+func s3Taken(s as Store, p as string, what as string) {
+    fail($s, 409, "s3: " + shown($p) + " is a " + $what);
+}
+
+# s3FreeParents checks that no folder above a backend path is an object, one
+# HEAD each. A store with skipS3NameCheck asks nothing.
+func s3FreeParents(s as Store, p as string) {
+    if ($s.skipS3NameCheck) {
+        return;
+    }
+    def dir as string init parentOf($p);
+    while ($dir != "/") {
+        if (s3Head($s, $dir).status == 200) {
+            s3Taken($s, $dir, "file");
+        }
+        $dir = parentOf($dir);
+    }
+}
+
+# s3Put writes an object unless a folder has its name or a file is one of
+# its parents. The first page of the folder's keys answers whether it exists.
+func s3Put(s as Store, p as string, data as bytes) {
+    if (not $s.skipS3NameCheck) {
+        s3FreeParents($s, $p);
+        def prefix as string init s3Prefix($p);
+        def page as http.Response init s3Ok(
+            s3.listObjects($s.s3, $s.bucket, s3.ListOptions{prefix: $prefix}));
+        if (len(s3Page($s, $page.body, $prefix)) > 0) {
+            s3Taken($s, $p, "folder");
+        }
+    }
+    s3Ok(s3.putBytes($s.s3, $s.bucket, s3Key($p), $data));
 }
 
 # s3Exists: an object, or a folder with something in it.
@@ -1260,9 +1309,10 @@ func mkdirAllAt(s as Store, p as string, at as string) {
         when "onedrive" { onedrive.mkdirAll($s.onedrive, $p); }
         when "webdav" { webdav.mkdirAll($s.webdav, $p); }
         else {
-            if (s3Head($s, $p).status == 200) {
-                fail($s, 409, "s3: " + shown($at) + " is a file");
+            if (not $s.skipS3NameCheck and s3Head($s, $p).status == 200) {
+                s3Taken($s, $at, "file");
             }
+            s3FreeParents($s, $p);
             def none as bytes;
             s3Ok(s3.putBytes($s.s3, $s.bucket, s3Prefix($p), $none));
         }
@@ -1270,7 +1320,11 @@ func mkdirAllAt(s as Store, p as string, at as string) {
 }
 
 # stored checks that a backend stored a file under the name asked for.
+# OneDrive ignores case and keeps the name of the file it replaces.
 func stored(s as Store, got as string, want as string) {
+    if ($s.backend == "onedrive" and strings.lower($got) == strings.lower($want)) {
+        return;
+    }
     if ($got != $want) {
         fail($s, 409, $s.backend + ": " + shown($want) + " was stored as " + shown($got));
     }
@@ -1291,7 +1345,7 @@ func putAt(s as Store, p as string, data as bytes) {
         }
         when "onedrive" { stored($s, joinPath(parentOf($p), onedrivePut($s, $p, $data).name), $p); }
         when "webdav" { webdavPut($s, $p, $data); }
-        else { s3Ok(s3.putBytes($s.s3, $s.bucket, s3Key($p), $data)); }
+        else { s3Put($s, $p, $data); }
     }
 }
 
@@ -1323,6 +1377,8 @@ func relocateAt(s as Store, op as string, a as string, b as string, from as stri
     }
     if ($s.backend != "s3") {
         mkdirAllAt($s, parentOf($b), parentOf($at));
+    } else {
+        s3FreeParents($s, $b);
     }
     match ($s.backend) {
         when "koofr" {
@@ -1523,7 +1579,8 @@ export func get(s as Store, path as string, maxBytes as int) as bytes {
  * @param path {string} the file, e.g. `/docs/a.txt`
  * @param data {bytes} the content
  * @throws {CloudstorageError} kind `"cloudstorage"` on the root, a folder in
- *   the way, or a refusal
+ *   the way or a file where a folder is needed (status 409 on S3), or a
+ *   refusal
  * @example
  *   cloudstorage.put($s, "/docs/a.txt", encoding.encode("utf-8", "hello"));
  */

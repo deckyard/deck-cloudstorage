@@ -26,7 +26,7 @@ is status 404 on every backend, an existing target of `move` or `copy` 409.
 
 ## Types
 
-A literal of a deck struct names every field, so build `Config` from the
+A literal of a deck struct names every field without a default, so build `Config` from the
 zero value: `def cfg as cloudstorage.Config;` then set fields.
 
 ### `Store`
@@ -47,6 +47,7 @@ cover.
 | `webdav as webdav.Client` | the WebDAV client |
 | `s3 as s3.Client` | the S3 client |
 | `bucket as string` | the S3 bucket |
+| `skipS3NameCheck as bool` | `false`; `true` lets S3 writes skip the file-or-folder check, see [Backends](backends.md) |
 
 ### `Config`
 
@@ -65,6 +66,7 @@ be "".
 | `clientId as string` | the OneDrive application id |
 | `tokenFile as string` | the OneDrive token file; refreshed tokens are saved back |
 | `root as string` | the folder the store is rooted at; "" or `/` for the backend's root |
+| `skipS3NameCheck as bool` | `false`; `true` lets S3 writes skip the file-or-folder check, see [Backends](backends.md) |
 
 | Backend | Needs | Takes |
 |---|---|---|
@@ -72,7 +74,7 @@ be "".
 | `seafile` | `url`, `space` | `user` + `secret` (logs in) or `secret` (account token) |
 | `onedrive` | `tenant`, `clientId`, `tokenFile` | `url` (another Graph URL), `space` (a drive id) |
 | `webdav` | `url` | `user` + `secret` (Basic) or `secret` (bearer token) |
-| `s3` | `url`, `region`, `space` | `user` + `secret` (the key pair) |
+| `s3` | `url`, `region`, `space` | `user` + `secret` (the key pair), `skipS3NameCheck` |
 
 ### `CloudstorageError`
 

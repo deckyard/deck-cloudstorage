@@ -993,7 +993,9 @@ func putFile(b as string) {
         }
         when "webdav" { return scene([answer(201, "")], ["PUT /dav/docs/a.txt"]); }
     }
-    return scene([ok("")], ["PUT /bkt/docs/a.txt"]);
+    return scene(
+        [answer(S3_MISSING, ""), listing([]), ok("")],
+        ["HEAD /bkt/docs", "GET /bkt?list-type=2&prefix=docs%2Fa.txt%2F", "PUT /bkt/docs/a.txt"]);
 }
 
 func testPut() {
@@ -1031,6 +1033,89 @@ func testPutRefusesAnotherName() {
                 "put?path=%2Fdocs&filename=a.txt&info=true&overwrite=true&autorename=false"
         ]);
     failedWith("koofr", $sc, runOn("koofr", $sc, "put", "/docs/a.txt", "hello"), 409);
+}
+
+# OneDrive ignores case and keeps the name of the file it replaces.
+func testOnedrivePutAcceptsAnotherCase() {
+    def lines as list of string init [
+        "PUT " + GR + "/docs/a.txt:/content?@microsoft.graph.conflictBehavior=replace"
+    ];
+    def sc as Scenario init scene([ok(graphItem("/docs", "A.TXT", false))], $lines);
+    succeeded("onedrive", $sc, runOn("onedrive", $sc, "put", "/docs/a.txt", "hello"));
+    $sc = scene([ok(graphItem("/docs", "a1.txt", false))], $lines);
+    failedWith("onedrive", $sc, runOn("onedrive", $sc, "put", "/docs/a.txt", "hello"), 409);
+}
+
+# A key that is both an object and a folder would make its parent unlistable.
+func testS3PutRefusesAFolderInTheWay() {
+    def sc as Scenario init scene(
+        [listing(["docs/a.txt"])],
+        ["GET /bkt?list-type=2&prefix=docs%2F"]);
+    def r as Run init runOn("s3", $sc, "put", "/docs", "hello");
+    failedWith("s3", $sc, $r, 409);
+    testing.assertEqual($r.out.message, 'cloudstorage: s3: "/docs" is a folder');
+}
+
+func testS3WritesRefuseAFileAmongTheParents() {
+    def put as Scenario init scene(
+        [answer(S3_MISSING, ""), s3Found()],
+        ["HEAD /bkt/a/b", "HEAD /bkt/a"]);
+    def r as Run init runOn("s3", $put, "put", "/a/b/c", "hello");
+    failedWith("s3", $put, $r, 409);
+    testing.assertEqual($r.out.message, 'cloudstorage: s3: "/a" is a file');
+    def make as Scenario init scene(
+        [answer(S3_MISSING, ""), answer(S3_MISSING, ""), s3Found()],
+        ["HEAD /bkt/a/b/c", "HEAD /bkt/a/b", "HEAD /bkt/a"]);
+    failedWith("s3", $make, runOn("s3", $make, "mkdirAll", "/a/b/c", ""), 409);
+    for (def op in ["move", "copy"]) {
+        def sc as Scenario init scene(
+            [s3Found(), answer(S3_MISSING, ""), listing([]), s3Found()],
+            [
+                "HEAD /bkt/x",
+                "HEAD /bkt/a/b",
+                "GET /bkt?list-type=2&prefix=a%2Fb%2F",
+                "HEAD /bkt/a"
+            ]);
+        failedWith("s3", $sc, runOn("s3", $sc, $op, "/x", "/a/b"), 409);
+    }
+}
+
+func testS3WritesWithoutTheNameCheckOnlyWrite() {
+    for (def op in ["put", "mkdirAll"]) {
+        def fk as Fake init fake([answer(200, "")]);
+        def s as Store init storeAt("s3", $fk.url);
+        $s.skipS3NameCheck = true;
+        def out as Outcome init act($s, $op, "/a/b", "hello");
+        testing.assertEqual([$out.kind, $out.message], ["", ""]);
+        def want as string init "PUT /bkt/a/b";
+        if ($op == "mkdirAll") {
+            $want = "PUT /bkt/a/b/";
+        }
+        testing.assertEqual(linesOf("s3", finish($fk)), ["s3", $want]);
+    }
+}
+
+func testConnectTakesTheNameCheckOptionForS3Only() {
+    def cfg as Config;
+    $cfg.backend = "s3";
+    $cfg.url = "https://s3.example.com";
+    $cfg.region = "eu-central-1";
+    $cfg.space = "bkt";
+    testing.assertFalse(connect($cfg).skipS3NameCheck);
+    $cfg.skipS3NameCheck = true;
+    $cfg.root = "/x";
+    testing.assertTrue(connect($cfg).skipS3NameCheck);
+    def dav as Config;
+    $dav.backend = "webdav";
+    $dav.url = "https://dav.example.com";
+    $dav.skipS3NameCheck = true;
+    testing.assertEqual(
+        refusedConfig($dav),
+        [
+            ERROR_KIND,
+            "webdav",
+            "cloudstorage: Config.skipS3NameCheck is not used by webdav; leave it false"
+        ]);
 }
 
 func testOnedriveLargePutGoesThroughASession() {
@@ -1097,7 +1182,9 @@ func mkdirNew(b as string) {
                 ["MKCOL /dav/docs", "PROPFIND /dav/docs", "MKCOL /dav/docs/new"]);
         }
     }
-    return scene([answer(S3_MISSING, ""), ok("")], ["HEAD /bkt/docs/new", "PUT /bkt/docs/new/"]);
+    return scene(
+        [answer(S3_MISSING, ""), answer(S3_MISSING, ""), ok("")],
+        ["HEAD /bkt/docs/new", "HEAD /bkt/docs", "PUT /bkt/docs/new/"]);
 }
 
 func testMkdirAll() {
@@ -1286,6 +1373,7 @@ func moveFile(b as string) {
             s3Found(),
             answer(S3_MISSING, ""),
             listing(["docs/a.txt"]),
+            answer(S3_MISSING, ""),
             s3Found(),
             ok("<CopyObjectResult><ETag>e1</ETag></CopyObjectResult>"),
             answer(204, "")
@@ -1294,6 +1382,7 @@ func moveFile(b as string) {
             "HEAD /bkt/docs/a.txt",
             "HEAD /bkt/arch/b.txt",
             "GET /bkt?list-type=2&prefix=arch%2Fb.txt%2F",
+            "HEAD /bkt/arch",
             "HEAD /bkt/docs/a.txt",
             "PUT /bkt/arch/b.txt <- /bkt/docs/a.txt",
             "DELETE /bkt/docs/a.txt"
@@ -1397,6 +1486,7 @@ func copyFile(b as string) {
             s3Found(),
             answer(S3_MISSING, ""),
             listing(["docs/a.txt"]),
+            answer(S3_MISSING, ""),
             s3Found(),
             ok("<CopyObjectResult><ETag>e1</ETag></CopyObjectResult>")
         ],
@@ -1404,6 +1494,7 @@ func copyFile(b as string) {
             "HEAD /bkt/docs/a.txt",
             "HEAD /bkt/docs/b.txt",
             "GET /bkt?list-type=2&prefix=docs%2Fb.txt%2F",
+            "HEAD /bkt/docs",
             "HEAD /bkt/docs/a.txt",
             "PUT /bkt/docs/b.txt <- /bkt/docs/a.txt"
         ]);
@@ -1599,6 +1690,7 @@ func testS3ACopyFailureStopsBeforeAnyDelete() {
             s3Found(),
             answer(S3_MISSING, ""),
             listing(["docs/a.txt"]),
+            answer(S3_MISSING, ""),
             s3Found(),
             answer(403, "<Error><Code>AccessDenied</Code><Message>no</Message></Error>")
         ],
@@ -1606,6 +1698,7 @@ func testS3ACopyFailureStopsBeforeAnyDelete() {
             "HEAD /bkt/docs/a.txt",
             "HEAD /bkt/arch/b.txt",
             "GET /bkt?list-type=2&prefix=arch%2Fb.txt%2F",
+            "HEAD /bkt/arch",
             "HEAD /bkt/docs/a.txt",
             "PUT /bkt/arch/b.txt <- /bkt/docs/a.txt"
         ]);
